@@ -148,25 +148,39 @@ public class Master {
         task.workerId = wh.id;
         wh.currentTask = task;
         wh.taskStartTime = System.currentTimeMillis();
-        try {
-            Message taskMsg = new Message();
-            taskMsg.type = "TASK";
-            taskMsg.messageType = "TASK";
-            taskMsg.msgType = "TASK";
-            taskMsg.sender = "master";
-            taskMsg.studentId = studentId;
-            taskMsg.timestamp = System.currentTimeMillis();
-            ByteBuffer bb = ByteBuffer.allocate(16);
-            bb.putInt(task.startRow);
-            bb.putInt(task.endRow);
-            bb.putInt(task.startCol);
-            bb.putInt(task.endCol);
-            taskMsg.payload = bb.array();
-            sendMessage(wh.out, taskMsg);
-        } catch (IOException e) {
-            pendingTasks.offer(task);
-            wh.currentTask = null;
-            // will be marked dead later
+        
+        // Implement retry logic for robust task assignment
+        int maxRetries = 3;
+        int retryAttempt = 0;
+        
+        while (retryAttempt < maxRetries) {
+            try {
+                Message taskMsg = new Message();
+                taskMsg.type = "TASK";
+                taskMsg.messageType = "TASK";
+                taskMsg.msgType = "TASK";
+                taskMsg.sender = "master";
+                taskMsg.studentId = studentId;
+                taskMsg.timestamp = System.currentTimeMillis();
+                ByteBuffer bb = ByteBuffer.allocate(16);
+                bb.putInt(task.startRow);
+                bb.putInt(task.endRow);
+                bb.putInt(task.startCol);
+                bb.putInt(task.endCol);
+                taskMsg.payload = bb.array();
+                sendMessage(wh.out, taskMsg);
+                task.retryCount = retryAttempt;
+                return; // Success
+            } catch (IOException e) {
+                retryAttempt++;
+                if (retryAttempt >= maxRetries) {
+                    // Failed after max retries - reassign task
+                    pendingTasks.offer(task);
+                    wh.currentTask = null;
+                    break;
+                }
+                try { Thread.sleep(100); } catch (InterruptedException ignored) {}
+            }
         }
     }
 
@@ -353,6 +367,7 @@ public class Master {
         int id;
         int startRow, endRow, startCol, endCol;
         String workerId;
+        int retryCount = 0; // Track retry attempts for fault tolerance
 
         Task(int id, int startRow, int endRow, int startCol, int endCol) {
             this.id = id;

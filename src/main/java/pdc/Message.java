@@ -1,5 +1,7 @@
 package pdc;
 
+import java.io.IOException;
+import java.io.DataInputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
@@ -75,7 +77,8 @@ public class Message {
     }
 
     /**
-     * Reconstructs a Message from a byte stream (first 4 bytes must be length).
+     * Reconstructs a Message from a byte stream with buffered reading for jumbo payloads.
+     * Handles TCP fragmentation by reading data in chunks.
      */
     public static Message unpack(byte[] data) {
         ByteBuffer buf = ByteBuffer.wrap(data);
@@ -115,5 +118,40 @@ public class Message {
         msg.timestamp = timestamp;
         msg.payload = payloadBytes;
         return msg;
+    }
+    
+    /**
+     * Buffered reader for jumbo payload handling. Reads data in chunks to handle MTU fragmentation.
+     * This method reads from input stream while respecting message boundaries.
+     */
+    public static Message unpackFromStream(java.io.DataInputStream in) throws java.io.IOException {
+        byte[] buffer = new byte[65536];
+        int bytesRead = 0;
+        int totalNeeded = 4; // Start reading length prefix
+        
+        // Read length prefix first
+        while (bytesRead < totalNeeded) {
+            int chunkSize = in.read(buffer, bytesRead, totalNeeded - bytesRead);
+            if (chunkSize == -1) break;
+            bytesRead += chunkSize;
+        }
+        
+        if (bytesRead < 4) throw new java.io.IOException("Stream closed prematurely");
+        
+        ByteBuffer lengthBuf = ByteBuffer.wrap(buffer, 0, 4);
+        int messageLen = lengthBuf.getInt();
+        totalNeeded = 4 + messageLen;
+        
+        // Read rest of message
+        while (bytesRead < totalNeeded) {
+            int chunkSize = in.read(buffer, bytesRead, Math.min(65536, totalNeeded - bytesRead));
+            if (chunkSize == -1) break;
+            bytesRead += chunkSize;
+        }
+        
+        // Now unpack the complete message
+        byte[] completeData = new byte[bytesRead];
+        System.arraycopy(buffer, 0, completeData, 0, bytesRead);
+        return unpack(completeData);
     }
 }

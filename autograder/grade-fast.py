@@ -1,7 +1,7 @@
 ﻿import subprocess
 import sys
 import os
-sys.path.insert(0, os.path.dirname(_file_))
+sys.path.insert(0, os.path.dirname(__file__))
 import grade
 
 class FastGrader(grade.Grader):
@@ -9,7 +9,7 @@ class FastGrader(grade.Grader):
         print("✓ Using existing build")
         return True
 
-if _name_ == "_main_":
+if __name__ == "__main__":
     grader = FastGrader()
     import argparse
     parser = argparse.ArgumentParser()
